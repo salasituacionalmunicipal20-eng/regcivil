@@ -235,7 +235,7 @@ const sb = createClient(SUPA_URL, SUPA_ANON);
 const $ = (id) => document.getElementById(id);
 const esc = (s) => s == null ? "" : String(s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const toast = (m) => { const t = $("toast"); t.textContent = m; t.style.display = "block"; setTimeout(() => t.style.display = "none", 2600); };
-const RC_BUILD = "1784816557447";
+const RC_BUILD = "1796770834000";
 // Aviso de nueva versión: si se desplegó una versión más reciente, ofrecer recargar (evita quedarse con JS viejo en caché).
 async function chequearVersion() {
   try {
@@ -375,14 +375,33 @@ $("lgBtn").onclick = async () => {
   const p = $("lgPass").value;
   const msg = $("lgMsg"); msg.className = "msg";
   if (!u || !p) { msg.className = "msg err"; msg.textContent = "Ingresa usuario y contraseña."; return; }
-  $("lgBtn").disabled = true; $("lgBtn").textContent = "Ingresando…";
-  const { error } = await sb.auth.signInWithPassword({ email: u + DOM, password: p });
-  $("lgBtn").disabled = false; $("lgBtn").textContent = "Ingresar";
-  if (error) { msg.className = "msg err"; msg.textContent = "Usuario o contraseña incorrectos."; return; }
-  await cargarPerfil();
-  await registrar("login", null, null, "Inició sesión");
-  if (PERFIL && PERFIL.must_change_password) { $("loginView").classList.add("hidden"); $("changeView").classList.remove("hidden"); }
-  else iniciarApp();
+  const boton = $("lgBtn");
+  if (boton.disabled) return;
+  boton.disabled = true; boton.textContent = "Ingresando…";
+  try {
+    const { error } = await sb.auth.signInWithPassword({ email: u + DOM, password: p });
+    if (error) throw error;
+    const perfil = await cargarPerfil();
+    if (!perfil) {
+      await sb.auth.signOut({ scope: "local" });
+      msg.className = "msg err";
+      msg.textContent = "No se pudo cargar tu perfil de Registro Civil. Intenta de nuevo o contacta al administrador.";
+      return;
+    }
+    await registrar("login", null, null, "Inició sesión");
+    if (perfil.must_change_password) { $("loginView").classList.add("hidden"); $("changeView").classList.remove("hidden"); }
+    else iniciarApp();
+  } catch (error) {
+    msg.className = "msg err";
+    if (error.code === "invalid_credentials" || (error.status === 400 && /^invalid login credentials$/i.test(error.message)))
+      msg.textContent = "Usuario o contraseña incorrectos.";
+    else if (error.status === 429)
+      msg.textContent = "Espera un momento antes de volver a intentar.";
+    else
+      msg.textContent = "Registro Civil no puede conectar con el servicio de acceso. Intenta de nuevo en unos minutos.";
+  } finally {
+    boton.disabled = false; boton.textContent = "Ingresar";
+  }
 };
 $("lgPass").addEventListener("keydown", e => { if (e.key === "Enter") $("lgBtn").click(); });
 $("cpBtn").onclick = async () => {
